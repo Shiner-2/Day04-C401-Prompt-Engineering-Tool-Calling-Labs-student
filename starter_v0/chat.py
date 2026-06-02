@@ -63,8 +63,10 @@ def tool_results_message(events: list[dict[str, Any]]) -> dict[str, str]:
         "content": (
             "TOOL_RESULTS_JSON:\n"
             f"{json_text(events, max_chars=24000)}\n\n"
-            "Use only these tool results. If the user asked for a digest and the items are ready, "
-            "call the formatting tool. Otherwise answer the user directly with cited sources when available."
+            "These are the tool results. Now write your final answer to the user in plain text. "
+            "Present the information clearly — list papers, counts, or findings with titles, authors, "
+            "and years where available. Do NOT call any more tools. Do NOT repeat the JSON. "
+            "Just write the answer directly."
         ),
     }
 
@@ -76,6 +78,63 @@ def assistant_tool_message(response_text: str | None, calls: list[ToolCall]) -> 
         "role": "assistant",
         "content": f"{content}\n\nTOOL_CALLS_JSON:\n{json_text(call_summary)}",
     }
+
+
+def _synthesize_from_events(events: list[dict[str, Any]]) -> str:
+    """Build a readable plain-text answer from tool results when the model returns empty text."""
+    lines: list[str] = []
+    for event in events:
+        tool = event.get("tool", "?")
+        result = event.get("result") or {}
+        if not isinstance(result, dict):
+            continue
+
+        if result.get("error"):
+            lines.append(f"**{tool}** returned an error: {result.get('message', result['error'])}")
+            continue
+
+        # citation count
+        if "citation_count" in result and result["citation_count"] is not None:
+            items = result.get("items") or []
+            title = items[0].get("title", "") if items else ""
+            lines.append(
+                f"**{title or result.get('paper', '?')}** has **{result['citation_count']}** citations"
+                f" (source: {result.get('source', 'unknown')})."
+            )
+            continue
+
+        # list of papers / items
+        items = result.get("items") or []
+        if items:
+            relation = result.get("relation", "")
+            header = f"**{tool}**"
+            if relation:
+                header += f" ({relation})"
+            lines.append(f"{header} — {len(items)} result(s):\n")
+            for i, item in enumerate(items, 1):
+                title = item.get("title") or item.get("name") or "Untitled"
+                year = item.get("year") or item.get("publication_year") or ""
+                authors = item.get("authors") or []
+                author_str = ", ".join(str(a) for a in authors[:3])
+                if len(authors) > 3:
+                    author_str += " et al."
+                citation_count = item.get("citation_count")
+                parts = [f"{i}. **{title}**"]
+                if author_str:
+                    parts.append(f"   Authors: {author_str}")
+                if year:
+                    parts.append(f"   Year: {year}")
+                if citation_count is not None:
+                    parts.append(f"   Citations: {citation_count}")
+                lines.append("\n".join(parts))
+            continue
+
+        # generic message
+        msg = result.get("message") or result.get("text") or result.get("summary") or ""
+        if msg:
+            lines.append(str(msg))
+
+    return "\n\n".join(lines) if lines else "The tool ran but produced no displayable output."
 
 
 def run_model_tool_loop(
@@ -142,9 +201,12 @@ def run_model_tool_loop(
 
         if not calls:
             rounds.append(round_record)
+            answer = (response.text or "").strip()
+            if not answer and all_tool_events:
+                answer = _synthesize_from_events(all_tool_events)
             return {
                 "status": "answered",
-                "assistant_text": response.text or "",
+                "assistant_text": answer,
                 "rounds": rounds,
                 "tool_events": all_tool_events,
             }

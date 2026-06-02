@@ -1,10 +1,58 @@
 from __future__ import annotations
 
+import os
+import re
+import time
 from typing import Any
 from urllib.parse import quote
 
-from tools._shared import err
-from tools.paper_citations.tool import SEMANTIC_SCHOLAR_GRAPH_URL, _paper_lookup_id, _semantic_scholar_get
+import requests
+
+from tools._shared import TIMEOUT, err
+
+
+SEMANTIC_SCHOLAR_GRAPH_URL = "https://api.semanticscholar.org/graph/v1"
+_ARXIV_ID_RE = re.compile(r"(?<![A-Za-z0-9])(\d{4}\.\d{4,5})(?:v\d+)?(?![A-Za-z0-9])")
+_DOI_RE = re.compile(r"(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)")
+
+
+def _semantic_scholar_headers() -> dict[str, str]:
+    headers = {"User-Agent": "AI20k-Day04-Research-Agent/1.0 (educational lab)"}
+    api_key = os.getenv("SEMANTIC_SCHOLAR_API_KEY")
+    if api_key:
+        headers["x-api-key"] = api_key
+    return headers
+
+
+def _semantic_scholar_get(url: str, *, params: dict[str, Any]) -> requests.Response:
+    for attempt in range(5):
+        response = requests.get(url, params=params, headers=_semantic_scholar_headers(), timeout=TIMEOUT)
+        if response.status_code != 429:
+            response.raise_for_status()
+            return response
+        retry_after = response.headers.get("Retry-After")
+        delay = min(int(retry_after), 60) if (retry_after and retry_after.isdigit()) else min(2 ** (attempt + 1), 30)
+        time.sleep(delay)
+    raise RuntimeError(
+        "Semantic Scholar rate limit (429). Add SEMANTIC_SCHOLAR_API_KEY to .env for higher limits."
+    )
+
+
+def _paper_lookup_id(paper: str, id_type: str) -> str | None:
+    if id_type == "arxiv":
+        m = _ARXIV_ID_RE.search(paper)
+        return f"arXiv:{m.group(1)}" if m else None
+    if id_type == "doi":
+        m = _DOI_RE.search(paper)
+        return f"DOI:{m.group(1).rstrip('.,;')}" if m else None
+    if id_type == "auto":
+        m = _ARXIV_ID_RE.search(paper)
+        if m:
+            return f"arXiv:{m.group(1)}"
+        m = _DOI_RE.search(paper)
+        if m:
+            return f"DOI:{m.group(1).rstrip('.,;')}"
+    return None
 
 
 COMMON_PAPER_FIELDS = ",".join([

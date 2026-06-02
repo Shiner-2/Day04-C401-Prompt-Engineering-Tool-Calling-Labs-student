@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-import time
+import xml.etree.ElementTree as ET
 from typing import Any
 from urllib.parse import quote
 
@@ -11,18 +11,10 @@ import requests
 from tools._shared import TIMEOUT, err
 
 
-SEMANTIC_SCHOLAR_GRAPH_URL = "https://api.semanticscholar.org/graph/v1"
-FIELDS = ",".join([
-    "paperId",
-    "externalIds",
-    "title",
-    "authors",
-    "year",
-    "venue",
-    "url",
-    "citationCount",
-    "influentialCitationCount",
-])
+OPENALEX_BASE = "https://api.openalex.org"
+ARXIV_API = "https://export.arxiv.org/api/query"
+ARXIV_ID_RE = re.compile(r"(?<![A-Za-z0-9])(\d{4}\.\d{4,5})(?:v\d+)?(?![A-Za-z0-9])")
+DOI_RE = re.compile(r"(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)")
 
 
 def _clean(value: str) -> str:
@@ -30,145 +22,140 @@ def _clean(value: str) -> str:
 
 
 def _arxiv_id(value: str) -> str:
-    match = re.search(r"(?<![A-Za-z0-9])(\d{4}\.\d{4,5})(?:v\d+)?(?![A-Za-z0-9])", value or "")
-    return match.group(1) if match else ""
+    m = ARXIV_ID_RE.search(value or "")
+    return m.group(1) if m else ""
 
 
 def _doi(value: str) -> str:
-    match = re.search(r"(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)", value or "")
-    return match.group(1).rstrip(".,;") if match else ""
+    m = DOI_RE.search(value or "")
+    return m.group(1).rstrip(".,;") if m else ""
 
 
-def _semantic_scholar_id(value: str) -> str:
-    match = re.search(r"semanticscholar\.org/(?:paper|CorpusID:)?/([A-Fa-f0-9]{40}|CorpusID:\d+)", value or "")
-    if match:
-        return match.group(1)
-    stripped = _clean(value)
-    if re.fullmatch(r"[A-Fa-f0-9]{40}", stripped) or re.fullmatch(r"CorpusID:\d+", stripped):
-        return stripped
-    return ""
-
-
-def _paper_lookup_id(paper: str, id_type: str) -> str | None:
-    if id_type == "arxiv":
-        arxiv_id = _arxiv_id(paper)
-        return f"arXiv:{arxiv_id}" if arxiv_id else None
-    if id_type == "doi":
-        doi = _doi(paper)
-        return f"DOI:{doi}" if doi else None
-    if id_type == "semantic_scholar":
-        return _semantic_scholar_id(paper) or None
-    if id_type == "auto":
-        arxiv_id = _arxiv_id(paper)
-        if arxiv_id:
-            return f"arXiv:{arxiv_id}"
-        doi = _doi(paper)
-        if doi:
-            return f"DOI:{doi}"
-        semantic_id = _semantic_scholar_id(paper)
-        if semantic_id:
-            return semantic_id
-    return None
-
-
-def _normalize_paper(data: dict[str, Any], *, matched_by: str) -> dict[str, Any]:
-    authors = data.get("authors") or []
-    external_ids = data.get("externalIds") or {}
-    return {
-        "paper_id": data.get("paperId"),
-        "title": data.get("title"),
-        "authors": [author.get("name") for author in authors if author.get("name")],
-        "year": data.get("year"),
-        "venue": data.get("venue"),
-        "url": data.get("url"),
-        "external_ids": external_ids,
-        "citation_count": data.get("citationCount"),
-        "influential_citation_count": data.get("influentialCitationCount"),
-        "matched_by": matched_by,
-    }
-
-
-def _get_by_id(lookup_id: str) -> dict[str, Any]:
-    url = f"{SEMANTIC_SCHOLAR_GRAPH_URL}/paper/{quote(lookup_id, safe=':')}"
-    response = _semantic_scholar_get(url, params={"fields": FIELDS})
-    return response.json()
-
-
-def _search_by_title(title: str) -> dict[str, Any] | None:
-    response = _semantic_scholar_get(
-        f"{SEMANTIC_SCHOLAR_GRAPH_URL}/paper/search",
-        params={"query": title, "limit": 1, "fields": FIELDS},
-    )
-    data = response.json()
-    results = data.get("data") or []
-    return results[0] if results else None
-
-
-def _semantic_scholar_headers() -> dict[str, str]:
+def _openalex_headers() -> dict[str, str]:
     headers = {"User-Agent": "AI20k-Day04-Research-Agent/1.0 (educational lab)"}
-    api_key = os.getenv("SEMANTIC_SCHOLAR_API_KEY")
-    if api_key:
-        headers["x-api-key"] = api_key
+    email = os.getenv("OPENALEX_EMAIL", "")
+    if email:
+        headers["From"] = email          # polite pool → 10 req/s
     return headers
 
 
-def _semantic_scholar_get(url: str, *, params: dict[str, Any]) -> requests.Response:
-    last_response: requests.Response | None = None
-    for attempt in range(5):
-        response = requests.get(url, params=params, headers=_semantic_scholar_headers(), timeout=TIMEOUT)
-        last_response = response
-        if response.status_code != 429:
-            response.raise_for_status()
-            return response
-        retry_after = response.headers.get("Retry-After")
-        if retry_after and retry_after.isdigit():
-            delay = min(int(retry_after), 60)
-        else:
-            delay = min(2 ** (attempt + 1), 30)  # 2, 4, 8, 16, 30s
-        time.sleep(delay)
-    raise RuntimeError(
-        "Semantic Scholar rate limit (429) — too many requests. "
-        "Add SEMANTIC_SCHOLAR_API_KEY to .env for a higher limit, or wait a minute and retry."
+def _openalex_get(path: str, params: dict[str, Any]) -> requests.Response:
+    resp = requests.get(
+        f"{OPENALEX_BASE}/{path}",
+        params=params,
+        headers=_openalex_headers(),
+        timeout=TIMEOUT,
     )
+    resp.raise_for_status()
+    return resp
+
+
+def _title_from_arxiv(arxiv_id: str) -> str | None:
+    """Fetch paper title from the arXiv Atom API."""
+    resp = requests.get(ARXIV_API, params={"id_list": arxiv_id, "max_results": 1}, timeout=TIMEOUT)
+    if not resp.ok:
+        return None
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    root = ET.fromstring(resp.text)
+    entry = root.find("a:entry", ns)
+    if entry is None:
+        return None
+    title_el = entry.find("a:title", ns)
+    return _clean(title_el.text) if title_el is not None and title_el.text else None
+
+
+_FIELDS = "id,title,cited_by_count,referenced_works_count,authorships,publication_year,doi,ids"
+
+
+def _search_openalex_by_title(title: str) -> dict[str, Any] | None:
+    resp = _openalex_get(
+        "works",
+        {"filter": f"title.search:{title}", "select": _FIELDS, "per_page": 1},
+    )
+    results = resp.json().get("results") or []
+    return results[0] if results else None
+
+
+def _get_openalex_by_doi(doi: str) -> dict[str, Any] | None:
+    encoded = quote(f"https://doi.org/{doi}", safe="")
+    resp = _openalex_get(f"works/{encoded}", {"select": _FIELDS})
+    if resp.status_code == 404:
+        return None
+    return resp.json()
+
+
+def _normalize(data: dict[str, Any], *, matched_by: str) -> dict[str, Any]:
+    authors = [
+        a.get("author", {}).get("display_name")
+        for a in (data.get("authorships") or [])
+    ]
+    ids = data.get("ids") or {}
+    return {
+        "paper_id": data.get("id"),
+        "title": data.get("title"),
+        "authors": [a for a in authors if a],
+        "year": data.get("publication_year"),
+        "doi": data.get("doi"),
+        "external_ids": ids,
+        "citation_count": data.get("cited_by_count"),
+        "referenced_works_count": data.get("referenced_works_count"),
+        "matched_by": matched_by,
+        "source": "OpenAlex",
+    }
 
 
 def count_paper_citations(paper: str = "", id_type: str = "auto") -> dict[str, Any]:
-    """Return citation counts for a paper using Semantic Scholar.
+    """Return citation counts for a paper using OpenAlex.
 
-    `paper` may be an arXiv ID/URL, DOI/DOI URL, Semantic Scholar ID/URL, or title.
-    Citation counts are provider snapshots and may differ from Google Scholar.
+    `paper` may be an arXiv ID/URL, DOI, or title.
+    Citation counts are OpenAlex snapshots and may differ from Google Scholar.
     """
     try:
         paper = _clean(paper)
         if not paper:
             raise ValueError("paper is required")
-        if id_type not in {"auto", "arxiv", "doi", "semantic_scholar", "title"}:
-            id_type = "auto"
 
-        lookup_id = _paper_lookup_id(paper, id_type)
-        if lookup_id:
-            data = _get_by_id(lookup_id)
-            item = _normalize_paper(data, matched_by=lookup_id)
-        else:
-            data = _search_by_title(paper)
-            if data is None:
-                return {
-                    "tool": "paper_citations",
-                    "paper": paper,
-                    "items": [],
-                    "citation_count": None,
-                    "message": "No Semantic Scholar match found.",
-                }
-            item = _normalize_paper(data, matched_by="title_search")
+        item: dict[str, Any] | None = None
+
+        # ── arXiv ID path ──────────────────────────────────────────────────────
+        arxiv_id = _arxiv_id(paper)
+        if arxiv_id:
+            title = _title_from_arxiv(arxiv_id)
+            if title:
+                item_data = _search_openalex_by_title(title)
+                if item_data:
+                    item = _normalize(item_data, matched_by=f"arxiv:{arxiv_id}→title")
+
+        # ── DOI path ───────────────────────────────────────────────────────────
+        if item is None:
+            doi = _doi(paper)
+            if doi:
+                item_data = _get_openalex_by_doi(doi)
+                if item_data:
+                    item = _normalize(item_data, matched_by=f"doi:{doi}")
+
+        # ── title search fallback ──────────────────────────────────────────────
+        if item is None:
+            item_data = _search_openalex_by_title(paper)
+            if item_data:
+                item = _normalize(item_data, matched_by="title_search")
+
+        if item is None:
+            return {
+                "tool": "paper_citations",
+                "paper": paper,
+                "items": [],
+                "citation_count": None,
+                "message": "No OpenAlex match found.",
+            }
 
         return {
             "tool": "paper_citations",
             "paper": paper,
-            "source": "Semantic Scholar Graph API",
+            "source": "OpenAlex",
             "citation_count": item["citation_count"],
-            "influential_citation_count": item["influential_citation_count"],
             "items": [item],
-            "note": "Citation counts are snapshots from Semantic Scholar and may differ from other indexes.",
+            "note": "Citation counts are snapshots from OpenAlex and may differ from other indexes.",
         }
     except Exception as exc:
         return err("paper_citations", exc)

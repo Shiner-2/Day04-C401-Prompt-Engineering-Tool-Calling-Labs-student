@@ -223,4 +223,49 @@ def apply_routing_guard(messages: list[dict[str, str]]) -> GuardResult | None:
             )],
         )
 
+    # ── Definitional / "X là gì" questions ────────────────────────────────────
+    # "bán dâm là gì", "what is X" — this is a research agent, not a Q&A bot.
+    # Ask the user what they want to *do* with the topic rather than defining it.
+    _DEFINITIONAL = ("là gì", "la gi", "nghĩa là gì", "nghia la gi", "có nghĩa là gì", "co nghia la gi", "là cái gì", "la cai gi")
+    _DEFINITIONAL_EN = ("what is ", "what are ", "define ", "definition of ", "meaning of ", "explain what ")
+    is_definitional = any(t in folded_latest for t in _DEFINITIONAL) or any(t in folded_latest for t in _DEFINITIONAL_EN)
+    if is_definitional and not _has_url_or_arxiv(latest) and not asks_policy:
+        return GuardResult(tool_calls=[ToolCall(
+            name="clarify",
+            args={
+                "question": (
+                    "Bạn muốn tìm hiểu chủ đề này theo hướng nào?\n"
+                    "Ví dụ: tìm bài báo khoa học, tin tức, quy định pháp lý, hay nguồn thông tin tổng hợp?"
+                ),
+                "response_type": "text",
+            },
+        )])
+
+    # ── General web search / "tìm nguồn thông tin" ────────────────────────────
+    # Catches queries like "tìm cho tôi nguồn thông tin pháp lý" that would
+    # otherwise fall through to the LLM which hallucinates instead of calling lookup.
+    _SEARCH_INTENTS = (
+        "tìm cho tôi", "tim cho toi",
+        "tìm kiếm", "tim kiem",
+        "tìm thông tin", "tim thong tin",
+        "tìm nguồn", "tim nguon",
+        "tìm hiểu về", "tim hieu ve",
+        "tra cứu", "tra cuu",
+        "cho tôi biết", "cho toi biet",
+        "tìm giúp tôi", "tim giup toi",
+        "find me ", "find some ", "search for ",
+        "look up ", "look for ", "give me sources",
+        "what are some sources", "find sources",
+    )
+    is_general_search = any(t in folded_latest for t in _SEARCH_INTENTS)
+    is_paper_query = any(t in folded_latest for t in ("arxiv", "paper", "bài báo", "bai bao", "nghiên cứu", "nghien cuu"))
+    is_tweet_query = "tweet" in folded_latest or "tweets" in folded_latest
+    if is_general_search and not is_paper_query and not is_tweet_query and not _has_url_or_arxiv(latest) and not asks_policy:
+        topic = "news" if any(t in folded_latest for t in ("tin tức", "tin tuc", "news", "hôm nay", "hom nay", "today")) else "general"
+        timeframe = "week" if topic == "news" else None
+        return GuardResult(tool_calls=[ToolCall(
+            name="lookup",
+            args={"query": latest, "topic": topic, **({"timeframe": timeframe} if timeframe else {})},
+        )])
+
     return None
