@@ -114,7 +114,7 @@ def _semantic_scholar_headers() -> dict[str, str]:
 
 def _semantic_scholar_get(url: str, *, params: dict[str, Any]) -> requests.Response:
     last_response: requests.Response | None = None
-    for attempt in range(4):
+    for attempt in range(5):
         response = requests.get(url, params=params, headers=_semantic_scholar_headers(), timeout=TIMEOUT)
         last_response = response
         if response.status_code != 429:
@@ -122,13 +122,14 @@ def _semantic_scholar_get(url: str, *, params: dict[str, Any]) -> requests.Respo
             return response
         retry_after = response.headers.get("Retry-After")
         if retry_after and retry_after.isdigit():
-            delay = min(int(retry_after), 10)
+            delay = min(int(retry_after), 60)
         else:
-            delay = 2 * (attempt + 1)
+            delay = min(2 ** (attempt + 1), 30)  # 2, 4, 8, 16, 30s
         time.sleep(delay)
-    assert last_response is not None
-    last_response.raise_for_status()
-    return last_response
+    raise RuntimeError(
+        "Semantic Scholar rate limit (429) — too many requests. "
+        "Add SEMANTIC_SCHOLAR_API_KEY to .env for a higher limit, or wait a minute and retry."
+    )
 
 
 def count_paper_citations(paper: str = "", id_type: str = "auto") -> dict[str, Any]:

@@ -87,7 +87,7 @@ CSS = """
 
 /* ── global ──────────────────────────────────────────── */
 html, body, [class*="css"] { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
-.block-container { padding-top: 1rem !important; max-width: 860px !important; }
+.block-container { padding-top: 3.5rem !important; max-width: 1080px !important; }
 [data-testid="stSidebar"] { background: #fafbfc; border-right: 1px solid var(--border); }
 code { white-space: pre-wrap !important; }
 
@@ -218,6 +218,35 @@ div[data-testid="stChatMessage"] {
   border-radius: 999px; border: 1px solid #dde3ec;
   background: var(--surface); color: #334155;
   font-size: 0.73rem; font-weight: 600;
+}
+
+/* ── history list ────────────────────────────────────── */
+.hist-item {
+  display: flex; align-items: flex-start; gap: 0.5rem;
+  padding: 0.45rem 0.5rem;
+  border-radius: 7px;
+  margin-bottom: 0.2rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: default;
+}
+.hist-idx {
+  flex-shrink: 0;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--accent-dim); border: 1px solid #b2f0e8;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.65rem; font-weight: 800; color: var(--accent);
+  margin-top: 1px;
+}
+.hist-text {
+  font-size: 0.78rem; color: var(--ink-soft);
+  line-height: 1.35; word-break: break-word;
+  overflow: hidden; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.hist-empty {
+  font-size: 0.78rem; color: var(--muted);
+  font-style: italic; padding: 0.3rem 0.5rem;
 }
 </style>
 """
@@ -376,6 +405,30 @@ def render_turn_tools(turn: dict[str, Any]) -> None:
 
 
 def render_chat() -> None:
+    focused = st.session_state.get("focused_turn")
+    if focused is not None:
+        # collect pairs: [(user_msg, assistant_msg|None), ...]
+        pairs: list[tuple[dict, dict | None]] = []
+        i = 0
+        msgs = st.session_state.messages
+        while i < len(msgs):
+            if msgs[i]["role"] == "user":
+                assistant = msgs[i + 1] if i + 1 < len(msgs) and msgs[i + 1]["role"] == "assistant" else None
+                pairs.append((msgs[i], assistant))
+                i += 2 if assistant else 1
+            else:
+                i += 1
+        if focused < len(pairs):
+            user_msg, asst_msg = pairs[focused]
+            with st.chat_message("user"):
+                st.markdown(user_msg["content"])
+            if asst_msg:
+                with st.chat_message("assistant"):
+                    st.markdown(asst_msg["content"])
+                    if asst_msg.get("turn"):
+                        render_turn_tools(asst_msg["turn"])
+        return
+
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
@@ -459,11 +512,8 @@ def main() -> None:
         model = st.text_input("Model", value=default_model_value)
         version = st.text_input("Version", value="v0")
 
-        left_col, right_col = st.columns(2)
-        with left_col:
-            history_window = st.number_input("History", min_value=0, max_value=20, value=5, step=1)
-        with right_col:
-            max_tool_rounds = st.number_input("Rounds", min_value=1, max_value=10, value=4, step=1)
+        history_window = 5
+        max_tool_rounds = 4
 
         missing_env = provider_name != "ollama" and not os.getenv(PROVIDER_ENV[provider_name])
         if missing_env:
@@ -474,8 +524,28 @@ def main() -> None:
             st.rerun()
 
         ensure_state(provider_name, model, version, int(history_window), int(max_tool_rounds))
-        st.divider()
 
+        # ── chat history ───────────────────────────────────────────────────────
+        st.divider()
+        st.markdown('<div class="sidebar-section-label">Chat history</div>', unsafe_allow_html=True)
+
+        user_msgs = [m for m in st.session_state.messages if m["role"] == "user"]
+        if not user_msgs:
+            st.markdown('<div class="hist-empty">No messages yet.</div>', unsafe_allow_html=True)
+        else:
+            if st.session_state.get("focused_turn") is not None:
+                if st.button("← All messages", use_container_width=True):
+                    st.session_state.focused_turn = None
+                    st.rerun()
+            for i, msg in enumerate(user_msgs):
+                label = msg["content"][:72] + ("…" if len(msg["content"]) > 72 else "")
+                active = st.session_state.get("focused_turn") == i
+                btn_type = "primary" if active else "secondary"
+                if st.button(label, key=f"hist_{i}", use_container_width=True, type=btn_type):
+                    st.session_state.focused_turn = i
+                    st.rerun()
+
+        st.divider()
         st.markdown('<div class="sidebar-section-label">Transcript</div>', unsafe_allow_html=True)
         st.code(str(st.session_state.transcript_path), language=None)
         st.divider()
@@ -488,22 +558,36 @@ def main() -> None:
         )
 
     # ── header ────────────────────────────────────────────────────────────────
-    env_dot = "warn" if missing_env else ""
     env_label = "key missing" if missing_env else "ready"
+    dot_color = "#f59e0b" if missing_env else "#10b981"
     active_model = model or DEFAULT_PROVIDER_MODELS.get(provider_name, "default")
+    pill = (
+        "display:inline-flex;align-items:center;gap:5px;padding:3px 10px;"
+        "border-radius:999px;border:1px solid #e5e7eb;background:#fff;"
+        "color:#374151;font-size:12px;font-weight:600;white-space:nowrap;"
+    )
     st.markdown(
         f"""
-        <div class="app-header">
-          <div class="app-logo">🔬</div>
-          <div>
-            <div class="app-name">Research Agent</div>
-            <div class="app-desc">Web · arXiv · X/Twitter · Policy · Citations</div>
+        <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;
+                    background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;
+                    margin-bottom:14px;">
+          <div style="width:36px;height:36px;border-radius:8px;flex-shrink:0;
+                      background:linear-gradient(135deg,#0d9488 0%,#0f766e 100%);
+                      display:flex;align-items:center;justify-content:center;font-size:18px;">
+            🔬
           </div>
-          <div class="header-pills">
-            <span class="h-pill"><span class="h-pill-dot {env_dot}"></span>{provider_name}</span>
-            <span class="h-pill">{active_model}</span>
-            <span class="h-pill">v{version}</span>
-            <span class="h-pill">{env_label}</span>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:15px;font-weight:700;color:#111827;line-height:1.2;">Research Agent</div>
+            <div style="font-size:12px;color:#6b7280;margin-top:2px;">Web · arXiv · X/Twitter · Policy · Citations</div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-left:auto;">
+            <span style="{pill}">
+              <span style="width:7px;height:7px;border-radius:50%;background:{dot_color};flex-shrink:0;"></span>
+              {provider_name}
+            </span>
+            <span style="{pill}">{active_model}</span>
+            <span style="{pill}">{version}</span>
+            <span style="{pill}">{env_label}</span>
           </div>
         </div>
         """,
@@ -531,7 +615,9 @@ def main() -> None:
                 if st.button(sample, use_container_width=True, key=f"sample_{i}"):
                     queued_prompt = sample
 
-    # ── input ──────────────────────────────────────────────────────────────────
+    # ── input (disabled when viewing a focused turn) ───────────────────────────
+    if st.session_state.get("focused_turn") is not None:
+        return
     typed_prompt = st.chat_input("Ask about papers, tweets, web sources, policy, citations…")
     user_text = queued_prompt or typed_prompt
 
