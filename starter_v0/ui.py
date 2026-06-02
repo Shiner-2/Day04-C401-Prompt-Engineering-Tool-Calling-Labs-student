@@ -48,6 +48,180 @@ SAMPLE_PROMPTS = [
     "Tóm tắt tweet mới nhất của Sam Altman.",
 ]
 
+TOOL_ICONS: dict[str, str] = {
+    "papers": "📄",
+    "paper_text": "📝",
+    "paper_citations": "🔗",
+    "paper_relations": "🕸️",
+    "fetch": "🌐",
+    "social_search": "🐦",
+    "lookup": "🔍",
+    "policy": "📋",
+    "timeline": "📅",
+    "format": "✨",
+    "send": "📤",
+    "clarify": "💬",
+    "url_extract": "🔗",
+}
+
+CSS = """
+<style>
+/* ── tokens ─────────────────────────────────────────── */
+:root {
+  --bg:           #f9fafb;
+  --surface:      #ffffff;
+  --border:       #e5e7eb;
+  --border-soft:  #f0f4f8;
+  --ink:          #111827;
+  --ink-soft:     #374151;
+  --muted:        #6b7280;
+  --accent:       #0d9488;
+  --accent-dim:   #f0fdfa;
+  --ok-bg:        #dcfce7; --ok-fg: #15803d;
+  --warn-bg:      #fef9c3; --warn-fg: #854d0e;
+  --err-bg:       #fee2e2; --err-fg: #991b1b;
+  --trace-bg:     #f8fafd;
+  --trace-border: #dde5f0;
+  --round-bg:     #eef2f7;
+}
+
+/* ── global ──────────────────────────────────────────── */
+html, body, [class*="css"] { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
+.block-container { padding-top: 1rem !important; max-width: 860px !important; }
+[data-testid="stSidebar"] { background: #fafbfc; border-right: 1px solid var(--border); }
+code { white-space: pre-wrap !important; }
+
+/* ── header ──────────────────────────────────────────── */
+.app-header {
+  display: flex; align-items: center; gap: 0.75rem;
+  padding: 0.65rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 1rem;
+}
+.app-logo {
+  width: 34px; height: 34px; border-radius: 8px;
+  background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.1rem; flex-shrink: 0;
+}
+.app-name {
+  font-size: 1rem; font-weight: 700; color: var(--ink); line-height: 1.2;
+}
+.app-desc {
+  font-size: 0.78rem; color: var(--muted); margin-top: 0.1rem;
+}
+.header-pills {
+  display: flex; flex-wrap: wrap; gap: 0.35rem; margin-left: auto;
+}
+.h-pill {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--ink-soft);
+  font-size: 0.74rem; font-weight: 600; white-space: nowrap;
+}
+.h-pill-dot { width: 6px; height: 6px; border-radius: 50%; background: #10b981; }
+.h-pill-dot.warn { background: #f59e0b; }
+
+/* ── welcome ─────────────────────────────────────────── */
+.welcome-wrap { text-align: center; padding: 2.5rem 1rem 1.5rem; }
+.welcome-icon { font-size: 2.2rem; margin-bottom: 0.5rem; }
+.welcome-title { font-size: 1.4rem; font-weight: 700; color: var(--ink); margin-bottom: 0.3rem; }
+.welcome-sub { font-size: 0.92rem; color: var(--muted); margin-bottom: 1.4rem; }
+.sample-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; max-width: 560px; margin: 0 auto; }
+.sample-card {
+  padding: 0.65rem 0.85rem; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface);
+  cursor: pointer; text-align: left;
+  font-size: 0.82rem; color: var(--ink-soft); line-height: 1.35;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.sample-card:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+
+/* ── chat messages ───────────────────────────────────── */
+div[data-testid="stChatMessage"] {
+  border-bottom: 1px solid var(--border-soft);
+  padding: 0.8rem 0 1rem;
+}
+
+/* ── thought trace section ───────────────────────────── */
+.trace-section {
+  margin: 0.6rem 0 0.25rem;
+  border: 1px solid var(--trace-border);
+  border-radius: 10px;
+  background: var(--trace-bg);
+  overflow: hidden;
+}
+.trace-header {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.5rem 0.85rem;
+  background: linear-gradient(90deg, #eef2f7 0%, #f5f8fc 100%);
+  border-bottom: 1px solid var(--trace-border);
+  font-size: 0.8rem; font-weight: 700; color: #334155;
+  cursor: default; user-select: none;
+}
+.trace-header-icon { font-size: 0.9rem; }
+.trace-round-sep {
+  display: flex; align-items: center; gap: 0.6rem;
+  padding: 0.45rem 0.85rem 0.2rem;
+  font-size: 0.73rem; font-weight: 700; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.trace-round-line { flex: 1; height: 1px; background: var(--trace-border); }
+
+/* ── tool card ───────────────────────────────────────── */
+.tool-card {
+  margin: 0.3rem 0.7rem 0.3rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.tool-card-top {
+  display: flex; align-items: center; gap: 0.55rem;
+  padding: 0.45rem 0.7rem;
+}
+.tool-icon {
+  width: 26px; height: 26px; border-radius: 6px;
+  background: var(--accent-dim); border: 1px solid #b2f0e8;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.78rem; flex-shrink: 0;
+}
+.tool-name {
+  font-size: 0.85rem; font-weight: 700; color: var(--ink);
+  font-family: ui-monospace, "SFMono-Regular", "Fira Code", monospace;
+}
+.tool-badge {
+  margin-left: auto;
+  display: inline-block; padding: 0.15rem 0.5rem;
+  border-radius: 999px; font-size: 0.71rem; font-weight: 700;
+}
+.badge-ok   { background: var(--ok-bg);   color: var(--ok-fg); }
+.badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
+.badge-err  { background: var(--err-bg);  color: var(--err-fg); }
+
+/* ── sidebar ─────────────────────────────────────────── */
+[data-testid="stSidebar"] .stButton > button {
+  border-radius: 7px; border: 1px solid #cbd5e1;
+  font-weight: 600; font-size: 0.88rem;
+}
+.sidebar-section-label {
+  font-size: 0.73rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--muted); margin: 0.75rem 0 0.35rem;
+}
+.tool-chip {
+  display: inline-block; margin: 0.12rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px; border: 1px solid #dde3ec;
+  background: var(--surface); color: #334155;
+  font-size: 0.73rem; font-weight: 600;
+}
+</style>
+"""
+
 
 def json_block(value: Any, *, max_chars: int = 12000) -> str:
     text = json.dumps(value, ensure_ascii=False, indent=2, default=str)
@@ -68,7 +242,9 @@ def default_provider() -> str:
     return "ollama"
 
 
-def make_transcript(provider: str, model: str | None, version: str, history_window: int, max_tool_rounds: int) -> tuple[dict[str, Any], Path]:
+def make_transcript(
+    provider: str, model: str | None, version: str, history_window: int, max_tool_rounds: int
+) -> tuple[dict[str, Any], Path]:
     system_prompt_path = ARTIFACTS_DIR / "system_prompt.md"
     tools_path = ARTIFACTS_DIR / "tools.yaml"
     artifact_version = build_artifact_version(version, system_prompt_path, tools_path)
@@ -92,7 +268,9 @@ def make_transcript(provider: str, model: str | None, version: str, history_wind
     return transcript, transcript_path
 
 
-def reset_chat(provider: str, model: str | None, version: str, history_window: int, max_tool_rounds: int) -> None:
+def reset_chat(
+    provider: str, model: str | None, version: str, history_window: int, max_tool_rounds: int
+) -> None:
     transcript, transcript_path = make_transcript(provider, model, version, history_window, max_tool_rounds)
     st.session_state.messages = []
     st.session_state.turns = []
@@ -102,7 +280,9 @@ def reset_chat(provider: str, model: str | None, version: str, history_window: i
     st.session_state.transcript_path = transcript_path
 
 
-def ensure_state(provider: str, model: str | None, version: str, history_window: int, max_tool_rounds: int) -> None:
+def ensure_state(
+    provider: str, model: str | None, version: str, history_window: int, max_tool_rounds: int
+) -> None:
     if "messages" not in st.session_state:
         reset_chat(provider, model, version, history_window, max_tool_rounds)
 
@@ -118,45 +298,45 @@ def result_summary(event: dict[str, Any]) -> str:
         if isinstance(items, list):
             return f"{len(items)} item(s)"
         if result.get("awaiting_user"):
-            return "Waiting for user"
+            return "Awaiting user"
         if result.get("sent"):
             return "Sent"
-    return "Completed"
+    return "Done"
 
 
-def status_class(summary: str) -> str:
+def badge_class(summary: str) -> str:
     if summary.startswith("Error"):
-        return "status-error"
-    if summary in {"Waiting for user", "Sent"}:
-        return "status-waiting"
-    return "status-ok"
+        return "badge-err"
+    if summary in {"Awaiting user", "Sent"}:
+        return "badge-warn"
+    return "badge-ok"
 
 
-def render_tool_event(event: dict[str, Any], index: int) -> None:
+def render_tool_card(event: dict[str, Any]) -> None:
     tool_name = event.get("tool", "<unknown>")
     args = event.get("args", {})
     result = event.get("result", {})
     summary = result_summary(event)
+    icon = TOOL_ICONS.get(tool_name, "🔧")
 
-    with st.container(border=True):
-        left, right = st.columns([2, 6])
-        with left:
-            st.markdown(
-                f"""
-                <div class="tool-head">
-                  <span class="tool-index">{index}</span>
-                  <span class="tool-name">{tool_name}</span>
-                </div>
-                <div class="tool-status {status_class(summary)}">{summary}</div>
-                """,
-                unsafe_allow_html=True,
-            )
-        with right:
-            arg_tab, result_tab = st.tabs(["Arguments", "Result"])
-            with arg_tab:
-                st.code(json_block(args), language="json")
-            with result_tab:
-                st.code(json_block(result), language="json")
+    st.markdown(
+        f"""
+        <div class="tool-card">
+          <div class="tool-card-top">
+            <div class="tool-icon">{icon}</div>
+            <span class="tool-name">{tool_name}</span>
+            <span class="tool-badge {badge_class(summary)}">{summary}</span>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.expander(f"Args / Result — {tool_name}", expanded=False):
+        arg_tab, result_tab = st.tabs(["Arguments", "Result"])
+        with arg_tab:
+            st.code(json_block(args), language="json")
+        with result_tab:
+            st.code(json_block(result), language="json")
 
 
 def render_turn_tools(turn: dict[str, Any]) -> None:
@@ -166,20 +346,33 @@ def render_turn_tools(turn: dict[str, Any]) -> None:
             st.error(turn.get("error", "Provider error"))
         return
 
-    with st.expander("Tool trace", expanded=True):
+    total_calls = sum(len(r.get("tool_calls") or []) for r in rounds)
+    if total_calls == 0:
+        return
+
+    label = f"{total_calls} tool call{'s' if total_calls != 1 else ''} across {len(rounds)} round{'s' if len(rounds) != 1 else ''}"
+
+    with st.expander(f"⚙️ Thought trace · {label}", expanded=False):
+        st.markdown('<div class="trace-section">', unsafe_allow_html=True)
         for round_record in rounds:
             round_no = round_record.get("round")
             calls = round_record.get("tool_calls") or []
             events = round_record.get("tool_results") or []
-            if calls:
-                st.markdown(f"**Round {round_no}** · {len(calls)} tool call(s)")
-                for event_index, event in enumerate(events, start=1):
-                    render_tool_event(event, event_index)
-            else:
-                st.markdown(f"**Round {round_no}** · no tool call")
-                assistant_text = round_record.get("assistant_text")
-                if assistant_text:
-                    st.caption(assistant_text)
+            if not calls:
+                continue
+            st.markdown(
+                f"""
+                <div class="trace-round-sep">
+                  <span>Round {round_no}</span>
+                  <div class="trace-round-line"></div>
+                  <span>{len(calls)} call{'s' if len(calls) != 1 else ''}</span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            for event in events:
+                render_tool_card(event)
+        st.markdown("</div>", unsafe_allow_html=True)
 
 
 def render_chat() -> None:
@@ -190,7 +383,13 @@ def render_chat() -> None:
                 render_turn_tools(message["turn"])
 
 
-def run_turn(user_text: str, provider_name: str, model: str | None, version: str, history_window: int, max_tool_rounds: int) -> None:
+def run_turn(
+    user_text: str,
+    provider_name: str,
+    model: str | None,
+    history_window: int,
+    max_tool_rounds: int,
+) -> None:
     system_prompt_path = ARTIFACTS_DIR / "system_prompt.md"
     tools_path = ARTIFACTS_DIR / "tools.yaml"
     system_prompt = system_prompt_path.read_text(encoding="utf-8")
@@ -228,7 +427,7 @@ def run_turn(user_text: str, provider_name: str, model: str | None, version: str
         st.session_state.history.append({"role": "user", "content": user_text})
         st.session_state.history.append({"role": "assistant", "content": assistant_text})
     except Exception as exc:
-        assistant_text = "Provider error. Check the details below."
+        assistant_text = "Provider error — check the trace below."
         turn_record.update({
             "status": "provider_error",
             "assistant_text": assistant_text,
@@ -243,164 +442,27 @@ def run_turn(user_text: str, provider_name: str, model: str | None, version: str
 
 
 def main() -> None:
-    st.set_page_config(page_title="Research Agent", page_icon=None, layout="wide")
-    st.markdown(
-        """
-        <style>
-        :root {
-          --ink: #18212f;
-          --muted: #5f6b7a;
-          --line: #e3e8ef;
-          --panel: #f8fafc;
-          --accent: #0f766e;
-          --accent-soft: #d9f3ee;
-          --warn-soft: #fff4d6;
-          --error-soft: #fee2e2;
-        }
-        .block-container { padding-top: 1.1rem; max-width: 1240px; }
-        [data-testid="stSidebar"] {
-          border-right: 1px solid var(--line);
-          background: #fbfcfd;
-        }
-        [data-testid="stSidebar"] .stButton > button {
-          border-radius: 6px;
-          border-color: #cbd5e1;
-          font-weight: 600;
-        }
-        div[data-testid="stChatMessage"] {
-          border-bottom: 1px solid #edf1f6;
-          padding: 0.7rem 0 0.85rem;
-        }
-        .stTabs [data-baseweb="tab-list"] { gap: 0.25rem; }
-        .stTabs [data-baseweb="tab"] { height: 2rem; padding: 0 0.75rem; }
-        code { white-space: pre-wrap; }
-        .app-header {
-          border: 1px solid var(--line);
-          border-radius: 8px;
-          padding: 1rem 1.15rem;
-          background: linear-gradient(90deg, #ffffff 0%, #f7fbfa 55%, #f8fafc 100%);
-          margin-bottom: 0.9rem;
-        }
-        .app-title {
-          color: var(--ink);
-          font-size: 1.65rem;
-          line-height: 1.15;
-          font-weight: 750;
-          margin: 0;
-          letter-spacing: 0;
-        }
-        .app-subtitle {
-          color: var(--muted);
-          margin-top: 0.3rem;
-          font-size: 0.94rem;
-        }
-        .status-row {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 0.45rem;
-          margin-top: 0.8rem;
-        }
-        .status-pill {
-          display: inline-flex;
-          align-items: center;
-          border: 1px solid var(--line);
-          border-radius: 999px;
-          padding: 0.18rem 0.55rem;
-          background: white;
-          color: #334155;
-          font-size: 0.78rem;
-          font-weight: 650;
-        }
-        .welcome-panel {
-          border: 1px solid var(--line);
-          border-radius: 8px;
-          padding: 1rem;
-          background: var(--panel);
-          margin: 0.3rem 0 0.9rem;
-        }
-        .welcome-title {
-          color: var(--ink);
-          font-size: 1rem;
-          font-weight: 750;
-          margin-bottom: 0.25rem;
-        }
-        .welcome-copy {
-          color: var(--muted);
-          font-size: 0.9rem;
-          margin-bottom: 0.5rem;
-        }
-        .tool-head {
-          display: flex;
-          align-items: center;
-          gap: 0.45rem;
-          margin-top: 0.1rem;
-        }
-        .tool-index {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 1.45rem;
-          height: 1.45rem;
-          border-radius: 999px;
-          background: #e8eef5;
-          color: #1f2937;
-          font-size: 0.78rem;
-          font-weight: 800;
-        }
-        .tool-name {
-          color: var(--ink);
-          font-weight: 780;
-          font-size: 0.95rem;
-          overflow-wrap: anywhere;
-        }
-        .tool-status {
-          display: inline-block;
-          margin-top: 0.45rem;
-          border-radius: 999px;
-          padding: 0.18rem 0.5rem;
-          font-size: 0.76rem;
-          font-weight: 700;
-        }
-        .status-ok { background: var(--accent-soft); color: #115e59; }
-        .status-waiting { background: var(--warn-soft); color: #854d0e; }
-        .status-error { background: var(--error-soft); color: #991b1b; }
-        .sidebar-caption {
-          color: var(--muted);
-          font-size: 0.8rem;
-          line-height: 1.35;
-        }
-        .tool-chip {
-          display: inline-block;
-          margin: 0.13rem 0.12rem 0.13rem 0;
-          padding: 0.14rem 0.42rem;
-          border-radius: 999px;
-          border: 1px solid #dbe3ec;
-          color: #334155;
-          background: white;
-          font-size: 0.74rem;
-          font-weight: 650;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.set_page_config(page_title="Research Agent", page_icon="🔬", layout="wide")
+    st.markdown(CSS, unsafe_allow_html=True)
 
     options = provider_options()
     initial_provider = default_provider()
     initial_index = options.index(initial_provider) if initial_provider in options else 0
 
     with st.sidebar:
-        st.title("Research Agent")
-        st.markdown('<div class="sidebar-caption">Configure the model, inspect transcripts, and see the available tools.</div>', unsafe_allow_html=True)
+        st.markdown("### Research Agent")
+        st.markdown('<div class="sidebar-caption" style="color:#6b7280;font-size:0.82rem">Configure model, inspect transcripts, manage tools.</div>', unsafe_allow_html=True)
         st.divider()
+
         provider_name = st.selectbox("Provider", options, index=initial_index)
         default_model_value = DEFAULT_PROVIDER_MODELS.get(provider_name, "")
         model = st.text_input("Model", value=default_model_value)
         version = st.text_input("Version", value="v0")
-        left_setting, right_setting = st.columns(2)
-        with left_setting:
+
+        left_col, right_col = st.columns(2)
+        with left_col:
             history_window = st.number_input("History", min_value=0, max_value=20, value=5, step=1)
-        with right_setting:
+        with right_col:
             max_tool_rounds = st.number_input("Rounds", min_value=1, max_value=10, value=4, step=1)
 
         missing_env = provider_name != "ollama" and not os.getenv(PROVIDER_ENV[provider_name])
@@ -413,24 +475,35 @@ def main() -> None:
 
         ensure_state(provider_name, model, version, int(history_window), int(max_tool_rounds))
         st.divider()
-        st.caption("Transcript")
+
+        st.markdown('<div class="sidebar-section-label">Transcript</div>', unsafe_allow_html=True)
         st.code(str(st.session_state.transcript_path), language=None)
         st.divider()
-        st.caption("Available tools")
-        tool_names = [tool["name"] for tool in load_tool_declarations(ARTIFACTS_DIR / "tools.yaml")]
-        st.markdown(" ".join(f'<span class="tool-chip">{name}</span>' for name in tool_names), unsafe_allow_html=True)
 
-    configured_label = "configured" if not missing_env else "missing key"
+        st.markdown('<div class="sidebar-section-label">Available tools</div>', unsafe_allow_html=True)
+        tool_names = [tool["name"] for tool in load_tool_declarations(ARTIFACTS_DIR / "tools.yaml")]
+        st.markdown(
+            " ".join(f'<span class="tool-chip">{name}</span>' for name in tool_names),
+            unsafe_allow_html=True,
+        )
+
+    # ── header ────────────────────────────────────────────────────────────────
+    env_dot = "warn" if missing_env else ""
+    env_label = "key missing" if missing_env else "ready"
+    active_model = model or DEFAULT_PROVIDER_MODELS.get(provider_name, "default")
     st.markdown(
         f"""
         <div class="app-header">
-          <div class="app-title">Research Agent Console</div>
-          <div class="app-subtitle">Ask for web research, X/Twitter signals, arXiv papers, citation counts, policy checks, and formatted digests.</div>
-          <div class="status-row">
-            <span class="status-pill">Provider: {provider_name}</span>
-            <span class="status-pill">Model: {model or DEFAULT_PROVIDER_MODELS.get(provider_name, "default")}</span>
-            <span class="status-pill">Version: {version}</span>
-            <span class="status-pill">Env: {configured_label}</span>
+          <div class="app-logo">🔬</div>
+          <div>
+            <div class="app-name">Research Agent</div>
+            <div class="app-desc">Web · arXiv · X/Twitter · Policy · Citations</div>
+          </div>
+          <div class="header-pills">
+            <span class="h-pill"><span class="h-pill-dot {env_dot}"></span>{provider_name}</span>
+            <span class="h-pill">{active_model}</span>
+            <span class="h-pill">v{version}</span>
+            <span class="h-pill">{env_label}</span>
           </div>
         </div>
         """,
@@ -439,32 +512,36 @@ def main() -> None:
 
     render_chat()
 
+    # ── welcome screen ─────────────────────────────────────────────────────────
     queued_prompt = None
     if not st.session_state.messages:
         st.markdown(
             """
-            <div class="welcome-panel">
-              <div class="welcome-title">Start with a research task</div>
-              <div class="welcome-copy">Try a citation lookup, arXiv search, source policy check, or social/web research request.</div>
+            <div class="welcome-wrap">
+              <div class="welcome-icon">🔬</div>
+              <div class="welcome-title">What do you want to research?</div>
+              <div class="welcome-sub">Citations, arXiv papers, tweets, policy checks, web lookups, formatted digests — all in one agent.</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
-        prompt_cols = st.columns(4)
-        for index, sample in enumerate(SAMPLE_PROMPTS):
-            with prompt_cols[index]:
-                if st.button(sample, use_container_width=True):
+        cols = st.columns(2)
+        for i, sample in enumerate(SAMPLE_PROMPTS):
+            with cols[i % 2]:
+                if st.button(sample, use_container_width=True, key=f"sample_{i}"):
                     queued_prompt = sample
 
-    typed_prompt = st.chat_input("Ask for tweets, web lookup, URL fetch, policy search, paper search, citations, or a digest")
+    # ── input ──────────────────────────────────────────────────────────────────
+    typed_prompt = st.chat_input("Ask about papers, tweets, web sources, policy, citations…")
     user_text = queued_prompt or typed_prompt
+
     if user_text:
         st.session_state.messages.append({"role": "user", "content": user_text})
         with st.chat_message("user"):
             st.markdown(user_text)
         with st.chat_message("assistant"):
-            with st.spinner("Running model and tools"):
-                run_turn(user_text, provider_name, model, version, int(history_window), int(max_tool_rounds))
+            with st.spinner("Thinking…"):
+                run_turn(user_text, provider_name, model, int(history_window), int(max_tool_rounds))
             latest = st.session_state.messages[-1]
             st.markdown(latest["content"])
             render_turn_tools(latest["turn"])
