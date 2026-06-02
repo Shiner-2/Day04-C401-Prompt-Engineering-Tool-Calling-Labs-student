@@ -116,3 +116,27 @@ tools:
         max_pages: {type: integer, default: 5, description: "Số trang"}
         max_chars: {type: integer, default: 8000, description: "Số ký tự"}
       required: [arxiv_url]
+
+  - name: calculate
+    description: "Tính toán số học an toàn, gồm biểu thức, tổng, trung bình, trung vị, min, max và phần trăm thay đổi."
+    parameters:
+      type: object
+      properties:
+        expression: {type: string, default: "", description: "Biểu thức số học như '(120 - 95) / 95 * 100'. Chỉ dùng cho operation=expression."}
+        numbers:
+          type: array
+          default: []
+          description: "Danh sách số cho các phép tổng hợp hoặc percent_change dạng [old, new]."
+          items: {type: number}
+        operation: {type: string, enum: [expression, sum, average, median, min, max, percent_change], default: "expression", description: "Kiểu tính toán"}
+      required: [operation]
+
+  - name: date_range
+    description: "Chuyển mốc thời gian tương đối thành start_date/end_date ISO để dùng cho tra cứu hoặc báo cáo."
+    parameters:
+      type: object
+      properties:
+        period: {type: string, enum: [today, yesterday, last_7_days, last_30_days, this_week, last_week, this_month, last_month], default: "today", description: "Khoảng thời gian tương đối"}
+        timezone: {type: string, default: "Asia/Ho_Chi_Minh", description: "IANA timezone, ví dụ Asia/Ho_Chi_Minh hoặc America/New_York"}
+        current_date: {type: string, default: "", description: "Ngày hiện tại dạng YYYY-MM-DD nếu muốn cố định khi test; để trống sẽ lấy ngày hiện tại theo timezone"}
+      required: [period]
