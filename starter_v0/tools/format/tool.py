@@ -42,5 +42,4 @@ def render_digest(items: list[dict[str, Any]] | None = None, template: str = "se
         for section, section_items in groups.items():
             parts += [f"## {section}", *[_bullet(item) for item in section_items], ""]
         markdown = "\n".join(parts)
-    return {"tool": "render_digest", "template": template, "markdown": markdown, "item_count": len(items)}
-
+    return {"tool": "format", "template": template, "markdown": markdown, "item_count": len(items)}

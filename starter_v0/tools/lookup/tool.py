@@ -31,7 +31,6 @@ def web_search(query: str = "", topic: str = "general", timeframe: str | None = 
             "summary": item.get("content"),
             "score": item.get("score"),
         } for item in data.get("results", [])]
-        return {"tool": "web_search", "query": query, "topic": topic, "timeframe": timeframe, "items": items}
+        return {"tool": "lookup", "query": query, "topic": topic, "timeframe": timeframe, "items": items}
     except Exception as exc:
-        return err("web_search", exc)
-
+        return err("lookup", exc)

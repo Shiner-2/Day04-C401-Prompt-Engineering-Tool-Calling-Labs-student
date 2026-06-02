@@ -30,6 +30,7 @@ DEFAULT_PROVIDER_MODELS = {
     "openai": "gpt-4o-mini",
     "anthropic": "claude-3-5-haiku-latest",
     "gemini": "gemini-2.5-flash",
+    "ollama": os.getenv("OLLAMA_MODEL", "qwen2:7b"),
 }
 
 PROVIDER_ENV = {
@@ -37,7 +38,15 @@ PROVIDER_ENV = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "gemini": "GEMINI_API_KEY",
+    "ollama": "OLLAMA_BASE_URL",
 }
+
+SAMPLE_PROMPTS = [
+    "How many citations does arXiv 1706.03762 have?",
+    "Show 3 papers that cite arXiv 1706.03762.",
+    "Tìm paper arXiv mới về AI agent evaluation.",
+    "Tóm tắt tweet mới nhất của Sam Altman.",
+]
 
 
 def json_block(value: Any, *, max_chars: int = 12000) -> str:
@@ -53,10 +62,10 @@ def provider_options() -> list[str]:
 
 
 def default_provider() -> str:
-    for name in ("openrouter", "gemini", "openai", "anthropic"):
+    for name in ("ollama", "openrouter", "gemini", "openai", "anthropic"):
         if os.getenv(PROVIDER_ENV[name]):
             return name
-    return "gemini"
+    return "ollama"
 
 
 def make_transcript(provider: str, model: str | None, version: str, history_window: int, max_tool_rounds: int) -> tuple[dict[str, Any], Path]:
@@ -103,6 +112,8 @@ def result_summary(event: dict[str, Any]) -> str:
     if isinstance(result, dict):
         if result.get("error"):
             return f"Error: {result.get('error')}"
+        if result.get("citation_count") is not None:
+            return f"{result.get('citation_count')} citations"
         items = result.get("items")
         if isinstance(items, list):
             return f"{len(items)} item(s)"
@@ -113,6 +124,14 @@ def result_summary(event: dict[str, Any]) -> str:
     return "Completed"
 
 
+def status_class(summary: str) -> str:
+    if summary.startswith("Error"):
+        return "status-error"
+    if summary in {"Waiting for user", "Sent"}:
+        return "status-waiting"
+    return "status-ok"
+
+
 def render_tool_event(event: dict[str, Any], index: int) -> None:
     tool_name = event.get("tool", "<unknown>")
     args = event.get("args", {})
@@ -120,10 +139,18 @@ def render_tool_event(event: dict[str, Any], index: int) -> None:
     summary = result_summary(event)
 
     with st.container(border=True):
-        left, right = st.columns([2, 5])
+        left, right = st.columns([2, 6])
         with left:
-            st.markdown(f"**Tool {index}: `{tool_name}`**")
-            st.caption(summary)
+            st.markdown(
+                f"""
+                <div class="tool-head">
+                  <span class="tool-index">{index}</span>
+                  <span class="tool-name">{tool_name}</span>
+                </div>
+                <div class="tool-status {status_class(summary)}">{summary}</div>
+                """,
+                unsafe_allow_html=True,
+            )
         with right:
             arg_tab, result_tab = st.tabs(["Arguments", "Result"])
             with arg_tab:
@@ -139,17 +166,17 @@ def render_turn_tools(turn: dict[str, Any]) -> None:
             st.error(turn.get("error", "Provider error"))
         return
 
-    with st.expander("Tool calls", expanded=True):
+    with st.expander("Tool trace", expanded=True):
         for round_record in rounds:
             round_no = round_record.get("round")
             calls = round_record.get("tool_calls") or []
             events = round_record.get("tool_results") or []
             if calls:
-                st.markdown(f"**Round {round_no}: {len(calls)} tool call(s)**")
+                st.markdown(f"**Round {round_no}** · {len(calls)} tool call(s)")
                 for event_index, event in enumerate(events, start=1):
                     render_tool_event(event, event_index)
             else:
-                st.markdown(f"**Round {round_no}: no tool call**")
+                st.markdown(f"**Round {round_no}** · no tool call")
                 assistant_text = round_record.get("assistant_text")
                 if assistant_text:
                     st.caption(assistant_text)
@@ -216,16 +243,143 @@ def run_turn(user_text: str, provider_name: str, model: str | None, version: str
 
 
 def main() -> None:
-    st.set_page_config(page_title="Research Agent Chat", page_icon=None, layout="wide")
+    st.set_page_config(page_title="Research Agent", page_icon=None, layout="wide")
     st.markdown(
         """
         <style>
-        .block-container { padding-top: 1.5rem; max-width: 1180px; }
-        [data-testid="stSidebar"] { border-right: 1px solid #e5e7eb; }
-        div[data-testid="stChatMessage"] { border-bottom: 1px solid #eef0f3; padding-bottom: 0.75rem; }
+        :root {
+          --ink: #18212f;
+          --muted: #5f6b7a;
+          --line: #e3e8ef;
+          --panel: #f8fafc;
+          --accent: #0f766e;
+          --accent-soft: #d9f3ee;
+          --warn-soft: #fff4d6;
+          --error-soft: #fee2e2;
+        }
+        .block-container { padding-top: 1.1rem; max-width: 1240px; }
+        [data-testid="stSidebar"] {
+          border-right: 1px solid var(--line);
+          background: #fbfcfd;
+        }
+        [data-testid="stSidebar"] .stButton > button {
+          border-radius: 6px;
+          border-color: #cbd5e1;
+          font-weight: 600;
+        }
+        div[data-testid="stChatMessage"] {
+          border-bottom: 1px solid #edf1f6;
+          padding: 0.7rem 0 0.85rem;
+        }
         .stTabs [data-baseweb="tab-list"] { gap: 0.25rem; }
         .stTabs [data-baseweb="tab"] { height: 2rem; padding: 0 0.75rem; }
         code { white-space: pre-wrap; }
+        .app-header {
+          border: 1px solid var(--line);
+          border-radius: 8px;
+          padding: 1rem 1.15rem;
+          background: linear-gradient(90deg, #ffffff 0%, #f7fbfa 55%, #f8fafc 100%);
+          margin-bottom: 0.9rem;
+        }
+        .app-title {
+          color: var(--ink);
+          font-size: 1.65rem;
+          line-height: 1.15;
+          font-weight: 750;
+          margin: 0;
+          letter-spacing: 0;
+        }
+        .app-subtitle {
+          color: var(--muted);
+          margin-top: 0.3rem;
+          font-size: 0.94rem;
+        }
+        .status-row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.45rem;
+          margin-top: 0.8rem;
+        }
+        .status-pill {
+          display: inline-flex;
+          align-items: center;
+          border: 1px solid var(--line);
+          border-radius: 999px;
+          padding: 0.18rem 0.55rem;
+          background: white;
+          color: #334155;
+          font-size: 0.78rem;
+          font-weight: 650;
+        }
+        .welcome-panel {
+          border: 1px solid var(--line);
+          border-radius: 8px;
+          padding: 1rem;
+          background: var(--panel);
+          margin: 0.3rem 0 0.9rem;
+        }
+        .welcome-title {
+          color: var(--ink);
+          font-size: 1rem;
+          font-weight: 750;
+          margin-bottom: 0.25rem;
+        }
+        .welcome-copy {
+          color: var(--muted);
+          font-size: 0.9rem;
+          margin-bottom: 0.5rem;
+        }
+        .tool-head {
+          display: flex;
+          align-items: center;
+          gap: 0.45rem;
+          margin-top: 0.1rem;
+        }
+        .tool-index {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 1.45rem;
+          height: 1.45rem;
+          border-radius: 999px;
+          background: #e8eef5;
+          color: #1f2937;
+          font-size: 0.78rem;
+          font-weight: 800;
+        }
+        .tool-name {
+          color: var(--ink);
+          font-weight: 780;
+          font-size: 0.95rem;
+          overflow-wrap: anywhere;
+        }
+        .tool-status {
+          display: inline-block;
+          margin-top: 0.45rem;
+          border-radius: 999px;
+          padding: 0.18rem 0.5rem;
+          font-size: 0.76rem;
+          font-weight: 700;
+        }
+        .status-ok { background: var(--accent-soft); color: #115e59; }
+        .status-waiting { background: var(--warn-soft); color: #854d0e; }
+        .status-error { background: var(--error-soft); color: #991b1b; }
+        .sidebar-caption {
+          color: var(--muted);
+          font-size: 0.8rem;
+          line-height: 1.35;
+        }
+        .tool-chip {
+          display: inline-block;
+          margin: 0.13rem 0.12rem 0.13rem 0;
+          padding: 0.14rem 0.42rem;
+          border-radius: 999px;
+          border: 1px solid #dbe3ec;
+          color: #334155;
+          background: white;
+          font-size: 0.74rem;
+          font-weight: 650;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -237,14 +391,19 @@ def main() -> None:
 
     with st.sidebar:
         st.title("Research Agent")
+        st.markdown('<div class="sidebar-caption">Configure the model, inspect transcripts, and see the available tools.</div>', unsafe_allow_html=True)
+        st.divider()
         provider_name = st.selectbox("Provider", options, index=initial_index)
         default_model_value = DEFAULT_PROVIDER_MODELS.get(provider_name, "")
         model = st.text_input("Model", value=default_model_value)
         version = st.text_input("Version", value="v0")
-        history_window = st.number_input("History window", min_value=0, max_value=20, value=5, step=1)
-        max_tool_rounds = st.number_input("Max tool rounds", min_value=1, max_value=10, value=4, step=1)
+        left_setting, right_setting = st.columns(2)
+        with left_setting:
+            history_window = st.number_input("History", min_value=0, max_value=20, value=5, step=1)
+        with right_setting:
+            max_tool_rounds = st.number_input("Rounds", min_value=1, max_value=10, value=4, step=1)
 
-        missing_env = not os.getenv(PROVIDER_ENV[provider_name])
+        missing_env = provider_name != "ollama" and not os.getenv(PROVIDER_ENV[provider_name])
         if missing_env:
             st.warning(f"Missing `{PROVIDER_ENV[provider_name]}` in `.env`.")
 
@@ -256,13 +415,49 @@ def main() -> None:
         st.divider()
         st.caption("Transcript")
         st.code(str(st.session_state.transcript_path), language=None)
+        st.divider()
+        st.caption("Available tools")
+        tool_names = [tool["name"] for tool in load_tool_declarations(ARTIFACTS_DIR / "tools.yaml")]
+        st.markdown(" ".join(f'<span class="tool-chip">{name}</span>' for name in tool_names), unsafe_allow_html=True)
 
-    st.title("Research Agent Chat")
-    st.caption("Each assistant turn expands into the exact tool calls, arguments, and local tool results.")
+    configured_label = "configured" if not missing_env else "missing key"
+    st.markdown(
+        f"""
+        <div class="app-header">
+          <div class="app-title">Research Agent Console</div>
+          <div class="app-subtitle">Ask for web research, X/Twitter signals, arXiv papers, citation counts, policy checks, and formatted digests.</div>
+          <div class="status-row">
+            <span class="status-pill">Provider: {provider_name}</span>
+            <span class="status-pill">Model: {model or DEFAULT_PROVIDER_MODELS.get(provider_name, "default")}</span>
+            <span class="status-pill">Version: {version}</span>
+            <span class="status-pill">Env: {configured_label}</span>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     render_chat()
 
-    user_text = st.chat_input("Ask for tweets, web lookup, URL fetch, policy search, paper search, or a digest")
+    queued_prompt = None
+    if not st.session_state.messages:
+        st.markdown(
+            """
+            <div class="welcome-panel">
+              <div class="welcome-title">Start with a research task</div>
+              <div class="welcome-copy">Try a citation lookup, arXiv search, source policy check, or social/web research request.</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        prompt_cols = st.columns(4)
+        for index, sample in enumerate(SAMPLE_PROMPTS):
+            with prompt_cols[index]:
+                if st.button(sample, use_container_width=True):
+                    queued_prompt = sample
+
+    typed_prompt = st.chat_input("Ask for tweets, web lookup, URL fetch, policy search, paper search, citations, or a digest")
+    user_text = queued_prompt or typed_prompt
     if user_text:
         st.session_state.messages.append({"role": "user", "content": user_text})
         with st.chat_message("user"):

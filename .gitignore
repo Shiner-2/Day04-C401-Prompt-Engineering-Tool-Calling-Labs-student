@@ -16,6 +16,8 @@ starter/
 
 # Tool scratch output
 arxiv_papers/
+runs/
+transcripts/
 
 # OS / editor
 .DS_Store

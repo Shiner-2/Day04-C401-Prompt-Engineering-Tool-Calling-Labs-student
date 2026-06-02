@@ -74,7 +74,7 @@ def get_arxiv_paper_text(arxiv_url: str = "", max_pages: int = 5, max_chars: int
         txt_path = pdf_path.with_suffix(".txt")
         txt_path.write_text(excerpt, encoding="utf-8")
         return {
-            "tool": "get_arxiv_paper_text",
+            "tool": "paper_text",
             "arxiv_id": arxiv_id,
             "url": f"https://arxiv.org/abs/{arxiv_id}",
             "pdf_url": pdf_url,
@@ -91,5 +91,4 @@ def get_arxiv_paper_text(arxiv_url: str = "", max_pages: int = 5, max_chars: int
             }],
         }
     except Exception as exc:
-        return err("get_arxiv_paper_text", exc)
-
+        return err("paper_text", exc)

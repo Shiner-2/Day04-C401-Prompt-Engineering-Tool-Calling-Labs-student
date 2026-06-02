@@ -10,6 +10,7 @@ from typing import Any
 from env_loader import load_lab_env
 from providers import make_provider
 from providers.base import ToolCall
+from routing_guards import apply_routing_guard
 from tools import TOOL_FUNCTIONS, load_tool_declarations, to_openai_tools
 from versioning import artifact_version_dict, build_artifact_version
 
@@ -89,6 +90,46 @@ def run_model_tool_loop(
     rounds: list[dict[str, Any]] = []
     all_tool_events: list[dict[str, Any]] = []
 
+    guard = apply_routing_guard(working_messages)
+    if guard is not None:
+        calls = guard.tool_calls or []
+        if not calls:
+            return {
+                "status": "answered",
+                "assistant_text": guard.text or "",
+                "rounds": [],
+                "tool_events": [],
+            }
+
+        round_record: dict[str, Any] = {
+            "round": 0,
+            "assistant_text": guard.text,
+            "tool_calls": [{"name": call.name, "args": call.args} for call in calls],
+            "tool_results": [],
+        }
+        for call in calls:
+            print(f"🔧 {call.name}({json.dumps(call.args, ensure_ascii=False, sort_keys=True)})")
+            event = execute_tool_call(call)
+            round_record["tool_results"].append(event)
+            all_tool_events.append(event)
+            result = event.get("result", {})
+            if isinstance(result, dict) and result.get("awaiting_user"):
+                question = result.get("question") or call.args.get("question") or "Bạn bổ sung thêm thông tin nhé."
+                rounds.append(round_record)
+                return {
+                    "status": "waiting_for_user",
+                    "assistant_text": question,
+                    "rounds": rounds,
+                    "tool_events": all_tool_events,
+                }
+        rounds.append(round_record)
+        return {
+            "status": "answered",
+            "assistant_text": guard.text or "",
+            "rounds": rounds,
+            "tool_events": all_tool_events,
+        }
+
     for round_index in range(1, max_tool_rounds + 1):
         response = provider.complete(working_messages, tools, model=model, temperature=0.0)
         calls = response.tool_calls
@@ -151,7 +192,7 @@ def write_transcript(path: Path, transcript: dict[str, Any]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Interactive Research Agent chat with transcript logging.")
-    parser.add_argument("--provider", choices=["openrouter", "openai", "anthropic", "gemini"], required=True)
+    parser.add_argument("--provider", choices=["openrouter", "openai", "anthropic", "gemini", "ollama"], required=True)
     parser.add_argument("--model", default=None)
     parser.add_argument("--version", required=True, help="Student-chosen artifact version label, e.g. v0, v1, v2.")
     parser.add_argument("--system-prompt", type=Path, default=ARTIFACTS_DIR / "system_prompt.md")

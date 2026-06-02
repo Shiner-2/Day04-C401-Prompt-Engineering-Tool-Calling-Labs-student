@@ -46,7 +46,6 @@ def _tweets_from(data: dict[str, Any], limit: int) -> list[dict[str, Any]]:
 def get_user_tweets(screenname: str = "", limit: int = 5) -> dict[str, Any]:
     try:
         data = _twitter_get("/timeline.php", {"screenname": screenname})
-        return {"tool": "get_user_tweets", "screenname": screenname, "items": _tweets_from(data, limit)}
+        return {"tool": "timeline", "screenname": screenname, "items": _tweets_from(data, limit)}
     except Exception as exc:
-        return err("get_user_tweets", exc)
-
+        return err("timeline", exc)

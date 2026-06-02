@@ -11,7 +11,7 @@ from tools._shared import TIMEOUT, err
 def send_telegram(text: str = "", confirmed: bool = False) -> dict[str, Any]:
     if not confirmed:
         return {
-            "tool": "send_telegram",
+            "tool": "send",
             "status": "needs_confirmation",
             "message": "Only send after the user explicitly confirms.",
         }
@@ -26,7 +26,6 @@ def send_telegram(text: str = "", confirmed: bool = False) -> dict[str, Any]:
             timeout=TIMEOUT,
         )
         response.raise_for_status()
-        return {"tool": "send_telegram", "status": "sent"}
+        return {"tool": "send", "status": "sent"}
     except Exception as exc:
-        return err("send_telegram", exc)
-
+        return err("send", exc)

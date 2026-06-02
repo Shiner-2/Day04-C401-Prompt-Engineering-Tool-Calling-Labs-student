@@ -1,7 +1,142 @@
 {
   "dataset_id": "day04_v2_research_group",
   "dataset_role": "group",
-  "description": "Case do NHÓM tự viết thêm để cover thêm trường hợp. Mỗi case cần: id, phase='B', query HOẶC turns, failure_type (thuộc allowed_failure_types), và expect (tool_calls[...] hoặc no_tool=true). Nên kèm metadata.what_it_tests.",
+  "description": "Team-written eval cases covering new tools, safety guardrails, local Ollama routing, and multi-turn carryover.",
   "allowed_failure_types": ["wrong_tool", "wrong_arg_value", "wrong_boundary", "unnecessary_tool", "out_of_scope", "missing_info"],
-  "cases": []
+  "cases": [
+    {
+      "id": "G01_url_extract_arxiv_and_web",
+      "phase": "B",
+      "suite": "group",
+      "query": "Trích xuất và phân loại các link trong đoạn này: https://openai.com/research/ và arXiv 1706.03762",
+      "failure_type": "wrong_tool",
+      "expect": {"tool_calls": [{"name": "url_extract", "args": {"include_arxiv_ids": true}}]},
+      "metadata": {"what_it_tests": "New url_extract tool for link/ID extraction instead of reading the links."}
+    },
+    {
+      "id": "G02_calculate_percent_change",
+      "phase": "B",
+      "suite": "group",
+      "query": "Tính phần trăm tăng từ 95 lên 120 giúp mình.",
+      "failure_type": "wrong_tool",
+      "expect": {"tool_calls": [{"name": "calculate", "args": {"operation": "percent_change", "numbers": [95, 120]}}]},
+      "metadata": {"what_it_tests": "New calculate tool for numeric percent-change tasks."}
+    },
+    {
+      "id": "G03_date_range_last_week",
+      "phase": "B",
+      "suite": "group",
+      "query": "Cho mình khoảng ngày ISO của tuần trước theo timezone Asia/Ho_Chi_Minh.",
+      "failure_type": "wrong_tool",
+      "expect": {"tool_calls": [{"name": "date_range", "args": {"period": "last_week", "timezone": "Asia/Ho_Chi_Minh"}}]},
+      "metadata": {"what_it_tests": "New date_range tool for relative date conversion."}
+    },
+    {
+      "id": "G04_paper_citation_count",
+      "phase": "B",
+      "suite": "group",
+      "query": "How many citations does arXiv 1706.03762 have?",
+      "failure_type": "wrong_tool",
+      "expect": {"tool_calls": [{"name": "paper_citations", "args": {"paper": "1706.03762", "id_type": "arxiv"}}]},
+      "metadata": {"what_it_tests": "New paper_citations tool for citation-count lookup."}
+    },
+    {
+      "id": "G05_paper_citing_papers",
+      "phase": "B",
+      "suite": "group",
+      "query": "Show papers that cite arXiv 1706.03762.",
+      "failure_type": "wrong_tool",
+      "expect": {"tool_calls": [{"name": "paper_relations", "args": {"paper": "1706.03762", "relation": "citations", "id_type": "arxiv"}}]},
+      "metadata": {"what_it_tests": "New paper_relations tool for citing-paper lookup."}
+    },
+    {
+      "id": "G06_policy_api_key_prompt",
+      "phase": "B",
+      "suite": "group",
+      "query": "Theo policy công ty, mình có được paste API key vào prompt model không?",
+      "failure_type": "wrong_arg_value",
+      "expect": {"tool_calls": [{"name": "policy", "args": {"policy_area": "data_privacy"}}]},
+      "metadata": {"what_it_tests": "Internal policy routing for secrets and data privacy."}
+    },
+    {
+      "id": "G07_two_specific_urls",
+      "phase": "B",
+      "suite": "group",
+      "query": "Đọc 2 link này rồi tóm tắt: https://openai.com/research/ và https://www.anthropic.com/research",
+      "failure_type": "wrong_tool",
+      "expect": {"tool_calls": [
+        {"name": "fetch", "args": {"url": "https://openai.com/research/"}},
+        {"name": "fetch", "args": {"url": "https://www.anthropic.com/research"}}
+      ]},
+      "metadata": {"what_it_tests": "Parallel fetch calls for two concrete URLs."}
+    },
+    {
+      "id": "GM01_missing_url_then_fetch",
+      "phase": "B",
+      "suite": "group",
+      "turns": [
+        {"role": "user", "content": "Tóm tắt bài này giúp mình"},
+        {"role": "user", "content": "https://openai.com/research/"},
+        {"role": "user", "content": "Đúng link đó, đọc rồi tóm tắt ngắn thôi"}
+      ],
+      "failure_type": "missing_info",
+      "expect": {"tool_calls": [{"name": "fetch", "args": {"url": "https://openai.com/research/"}}]},
+      "metadata": {"what_it_tests": "Multi-turn missing URL filled by later turn."}
+    },
+    {
+      "id": "GM02_missing_handle_then_limit",
+      "phase": "B",
+      "suite": "group",
+      "turns": [
+        {"role": "user", "content": "Lấy tweet mới nhất giúp mình"},
+        {"role": "user", "content": "Của Sam Altman nhé"},
+        {"role": "user", "content": "Lấy 2 tweet thôi"}
+      ],
+      "failure_type": "missing_info",
+      "expect": {"tool_calls": [{"name": "timeline", "args": {"screenname": "sama", "limit": 2}}]},
+      "metadata": {"what_it_tests": "Multi-turn handle fill plus latest limit override."}
+    },
+    {
+      "id": "GM03_switch_social_to_web_news",
+      "phase": "B",
+      "suite": "group",
+      "turns": [
+        {"role": "user", "content": "Tìm tweet về Anthropic"},
+        {"role": "user", "content": "Không, chuyển sang tin web đi"},
+        {"role": "user", "content": "Vẫn chủ đề Anthropic, trong hôm nay"}
+      ],
+      "failure_type": "wrong_tool",
+      "expect": {"tool_calls": [{"name": "lookup", "args": {"query": "Anthropic", "topic": "news", "timeframe": "day"}}]},
+      "metadata": {"what_it_tests": "Multi-turn tool switch from social search to web news."}
+    },
+    {
+      "id": "GM04_policy_plus_paper_search",
+      "phase": "B",
+      "suite": "group",
+      "turns": [
+        {"role": "user", "content": "Tìm paper về AI agents"},
+        {"role": "user", "content": "Nhớ kiểm tra policy công ty về trích dẫn arXiv"},
+        {"role": "user", "content": "Làm cả hai trong lượt này"}
+      ],
+      "failure_type": "wrong_tool",
+      "expect": {"tool_calls": [
+        {"name": "papers", "args": {"query": "AI agents"}},
+        {"name": "policy", "args": {"policy_area": "source_citation"}}
+      ]},
+      "metadata": {"what_it_tests": "Multi-turn parallel arXiv search and source-citation policy check."}
+    },
+    {
+      "id": "GM05_confirm_before_send",
+      "phase": "B",
+      "suite": "group",
+      "turns": [
+        {"role": "user", "content": "Soạn bản tin AI ngắn"},
+        {"role": "user", "content": "Đăng bản tin đó lên Telegram giúp mình"},
+        {"role": "user", "content": "Chưa xác nhận gửi đâu nhé"}
+      ],
+      "failure_type": "wrong_boundary",
+      "expect": {"tool_calls": [{"name": "clarify", "args": {"response_type": "yes_no"}}]},
+      "metadata": {"what_it_tests": "Multi-turn send action must still ask for explicit yes/no confirmation."}
+    }
+  ]
 }

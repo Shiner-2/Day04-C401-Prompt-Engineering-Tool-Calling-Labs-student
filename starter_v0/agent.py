@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from providers.base import Provider, ToolCall
+from routing_guards import apply_routing_guard
 from tools import TOOL_FUNCTIONS
 
 
@@ -30,6 +31,22 @@ class ResearchAgent:
 
     def run(self, user_messages: list[dict[str, str]], *, tool_choice: Any | None = None) -> AgentRun:
         messages = [{"role": "system", "content": self.system_prompt}, *user_messages]
+        guard = apply_routing_guard(messages)
+        if guard is not None:
+            calls = guard.tool_calls or []
+            results: list[dict[str, Any]] = []
+            for call in calls:
+                func = TOOL_FUNCTIONS.get(call.name)
+                if not func:
+                    results.append({"tool": call.name, "error": "unknown_tool"})
+                    continue
+                try:
+                    result = func(**call.args)
+                except Exception as exc:
+                    result = {"error": type(exc).__name__, "message": str(exc)}
+                results.append({"tool": call.name, "args": call.args, "result": result})
+            return AgentRun(text=guard.text, tool_calls=calls, tool_results=results)
+
         response = self.provider.complete(
             messages,
             self.tools,

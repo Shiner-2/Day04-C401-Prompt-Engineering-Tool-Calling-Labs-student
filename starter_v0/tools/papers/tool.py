@@ -100,7 +100,7 @@ def arxiv_search(query: str = "", max_results: int = 5, sort_by: str = "relevanc
                 "categories": [cat.get("term") for cat in entry.findall("./atom:category", namespaces)],
             })
         return {
-            "tool": "arxiv_search",
+            "tool": "papers",
             "query": query,
             "api_query": params["search_query"],
             "total_results": int(total_node.text) if total_node is not None and total_node.text else None,
@@ -108,5 +108,4 @@ def arxiv_search(query: str = "", max_results: int = 5, sort_by: str = "relevanc
             "rate_limit_note": "arXiv may return 429 if called too frequently; this tool waits at least 3 seconds between requests in-process.",
         }
     except Exception as exc:
-        return err("arxiv_search", exc)
-
+        return err("papers", exc)

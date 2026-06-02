@@ -10,6 +10,8 @@ import yaml
 from .clarify.tool import ask_user
 from .papers.tool import arxiv_search
 from .paper_text.tool import get_arxiv_paper_text
+from .paper_citations.tool import count_paper_citations
+from .paper_relations.tool import paper_relations
 from .timeline.tool import get_user_tweets
 from .fetch.tool import read_url
 from .format.tool import render_digest
@@ -19,6 +21,7 @@ from .send.tool import send_telegram
 from .lookup.tool import web_search
 from .calculate.tool import calculate
 from .date_range.tool import date_range
+from .url_extract.tool import extract_urls
 
 
 # NOTE (starter_v0): tool names here are intentionally vague. These keys are the
@@ -37,8 +40,11 @@ TOOL_FUNCTIONS = {
     "policy": search_company_policy,
     "papers": arxiv_search,
     "paper_text": get_arxiv_paper_text,
+    "paper_citations": count_paper_citations,
+    "paper_relations": paper_relations,
     "calculate": calculate,
     "date_range": date_range,
+    "url_extract": extract_urls,
 }
 
 

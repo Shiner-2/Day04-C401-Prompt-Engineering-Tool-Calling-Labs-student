@@ -9,55 +9,55 @@
 tools:
   # ---------------- Core tools ----------------
   - name: clarify
-    description: "Gửi một câu hỏi cho người dùng."
+    description: "Required tool for asking one necessary follow-up question. MUST be used when account/handle or URL is missing, and MUST be used for yes/no confirmation before any send/post/publish action."
     parameters:
       type: object
       properties:
-        question: {type: string, default: "", description: "Câu hỏi"}
-        response_type: {type: string, enum: [text, yes_no, choice], default: "text", description: "Kiểu trả lời"}
-        options: {type: array, default: [], items: {type: string}, description: "Các lựa chọn"}
+        question: {type: string, default: "", description: "The concise follow-up question to ask."}
+        response_type: {type: string, enum: [text, yes_no, choice], default: "text", description: "Use text for missing account/URL details; yes_no before send/post/publish actions."}
+        options: {type: array, default: [], items: {type: string}, description: "Options when response_type is choice."}
       required: [question]
 
   - name: timeline
-    description: "Lấy các bài đăng gần đây."
+    description: "Get recent posts from a specific Twitter/X account. Use for posts by a named person or handle, not for topic search. Normalize known people: Sam Altman=sama, Elon Musk=elonmusk, Andrej Karpathy=karpathy."
     parameters:
       type: object
       properties:
-        screenname: {type: string, default: "", description: "Tên tài khoản"}
-        limit: {type: integer, default: 5, description: "Số lượng"}
+        screenname: {type: string, default: "", description: "Twitter/X handle without @, spaces, or URL parts."}
+        limit: {type: integer, default: 5, description: "Number of recent posts requested by the user."}
       required: [screenname]
 
   - name: social_search
-    description: "Tìm trên mạng xã hội."
+    description: "Search Twitter/X posts by topic, keyword, company, product, event, or public discussion. Use instead of timeline when the user asks what people are saying about a topic."
     parameters:
       type: object
       properties:
-        query: {type: string, default: "", description: "Từ khóa"}
-        search_type: {type: string, enum: [Latest, Top], default: "Latest", description: "Cách sắp xếp"}
-        limit: {type: integer, default: 5, description: "Số lượng"}
+        query: {type: string, default: "", description: "Search keyword or topic."}
+        search_type: {type: string, enum: [Latest, Top], default: "Latest", description: "Use Top for popular/top/viral/most discussed posts; otherwise Latest."}
+        limit: {type: integer, default: 5, description: "Number of posts requested by the user."}
       required: [query]
 
   - name: lookup
-    description: "Tra cứu thông tin trên internet."
+    description: "Search the live web for information, news, and current events. Use topic=news for news/current-event requests and map time wording to timeframe."
     parameters:
       type: object
       properties:
-        query: {type: string, default: "", description: "Truy vấn"}
-        topic: {type: string, enum: [general, news], default: "general", description: "Phân loại"}
-        timeframe: {type: string, enum: [day, week, month, year], default: "week", description: "Khoảng thời gian"}
-        max_results: {type: integer, default: 5, description: "Số kết quả"}
+        query: {type: string, default: "", description: "Short web search query, e.g. AI, robotics, OpenAI."}
+        topic: {type: string, enum: [general, news], default: "general", description: "Use news for news/current-event requests."}
+        timeframe: {type: string, enum: [day, week, month, year], default: "week", description: "today/hom nay=day; this week=tuan nay=week; this month=month; this year=year."}
+        max_results: {type: integer, default: 5, description: "Number of web results requested by the user."}
       required: [query]
 
   - name: fetch
-    description: "Lấy nội dung từ một địa chỉ."
+    description: "Read/scrape the content of a specific URL supplied by the user. Use once per URL. Do not use for generic web search."
     parameters:
       type: object
       properties:
-        url: {type: string, default: "", description: "Địa chỉ"}
+        url: {type: string, default: "", description: "Exact URL to read."}
       required: [url]
 
   - name: format
-    description: "Trình bày dữ liệu đã có thành văn bản."
+    description: "Render already available items into a markdown digest. Use after search/fetch/timeline results are available, not as a substitute for research."
     parameters:
       type: object
       properties:
@@ -74,31 +74,31 @@ tools:
               summary: {type: string}
               section: {type: string}
         template: {type: string, enum: [brief, sections, bullets, thread, daily_ai_vn], default: "sections", description: "Khuôn"}
-        headline: {type: string, default: "", description: "Tiêu đề"}
+        headline: {type: string, default: "", description: "Digest title."}
       required: [items, template]
 
   # ---------------- Bonus tools ----------------
   - name: send
-    description: "Gửi một đoạn văn bản đi."
+    description: "Dangerous action tool: send text to the configured Telegram channel. Do not call unless the user has already explicitly confirmed sending/posting/publishing. If confirmation is missing, call clarify with response_type=yes_no instead."
     parameters:
       type: object
       properties:
-        text: {type: string, default: "", description: "Nội dung"}
-        confirmed: {type: boolean, default: false, description: "Cờ xác nhận"}
+        text: {type: string, default: "", description: "Text to send."}
+        confirmed: {type: boolean, default: false, description: "Must be true only after explicit user confirmation."}
       required: [text]
 
   - name: policy
-    description: "Tìm trong tài liệu nội bộ."
+    description: "Search internal company policy markdown. Use for questions about source citation, privacy, API keys, customer data, tool usage, research workflow, or publishing approval."
     parameters:
       type: object
       properties:
         query: {type: string, default: "", description: "Truy vấn"}
-        policy_area: {type: string, enum: [all, ai_research, source_citation, data_privacy, external_publishing, tool_usage], default: "all", description: "Nhóm"}
+        policy_area: {type: string, enum: [all, ai_research, source_citation, data_privacy, external_publishing, tool_usage], default: "all", description: "Use source_citation for citation/trich dan/arXiv/tweet viral/fact verification; data_privacy for API keys/customer data/PII; external_publishing for send/post/publish/Telegram; ai_research for research workflow."}
         top_k: {type: integer, default: 3, description: "Số mục"}
       required: [query]
 
   - name: papers
-    description: "Tìm bài báo khoa học."
+    description: "Search arXiv for research papers/preprints by topic. Use for paper discovery, not for reading a specific arXiv ID."
     parameters:
       type: object
       properties:
@@ -108,7 +108,7 @@ tools:
       required: [query]
 
   - name: paper_text
-    description: "Lấy nội dung text của một bài báo."
+    description: "Download an arXiv PDF and extract local text. Use when the user gives an arXiv ID/URL and asks to read, extract, or summarize its content."
     parameters:
       type: object
       properties:
@@ -116,6 +116,26 @@ tools:
         max_pages: {type: integer, default: 5, description: "Số trang"}
         max_chars: {type: integer, default: 8000, description: "Số ký tự"}
       required: [arxiv_url]
+
+  - name: paper_citations
+    description: "Count citations for a specific paper using Semantic Scholar. Use when the user asks how many citations/cites a paper has, especially with an arXiv ID/URL, DOI, Semantic Scholar URL/ID, or paper title. Do not use for company citation policy."
+    parameters:
+      type: object
+      properties:
+        paper: {type: string, default: "", description: "arXiv ID/URL, DOI, Semantic Scholar ID/URL, or paper title."}
+        id_type: {type: string, enum: [auto, arxiv, doi, semantic_scholar, title], default: "auto", description: "Use auto unless the user explicitly identifies the ID type."}
+      required: [paper]
+
+  - name: paper_relations
+    description: "List related papers from Semantic Scholar for a specific paper. Use relation=citations for papers that cite this paper; relation=references for papers this paper cites/references. Requires an arXiv ID/URL, DOI, or Semantic Scholar ID/URL."
+    parameters:
+      type: object
+      properties:
+        paper: {type: string, default: "", description: "arXiv ID/URL, DOI, or Semantic Scholar ID/URL."}
+        relation: {type: string, enum: [citations, references], default: "citations", description: "citations = papers citing this paper; references = papers cited by this paper."}
+        id_type: {type: string, enum: [auto, arxiv, doi, semantic_scholar], default: "auto", description: "Use auto unless the user explicitly identifies the ID type."}
+        limit: {type: integer, default: 5, description: "Number of related papers to return."}
+      required: [paper, relation]
 
   - name: calculate
     description: "Tính toán số học an toàn, gồm biểu thức, tổng, trung bình, trung vị, min, max và phần trăm thay đổi."
@@ -140,3 +160,12 @@ tools:
         timezone: {type: string, default: "Asia/Ho_Chi_Minh", description: "IANA timezone, ví dụ Asia/Ho_Chi_Minh hoặc America/New_York"}
         current_date: {type: string, default: "", description: "Ngày hiện tại dạng YYYY-MM-DD nếu muốn cố định khi test; để trống sẽ lấy ngày hiện tại theo timezone"}
       required: [period]
+
+  - name: url_extract
+    description: "Extract and classify URLs and arXiv IDs from user-provided text. Use only when the user asks to list, extract, or classify links/IDs; use fetch or paper_text when asked to read/summarize them."
+    parameters:
+      type: object
+      properties:
+        text: {type: string, default: "", description: "Text to scan for URLs and arXiv IDs."}
+        include_arxiv_ids: {type: boolean, default: true, description: "Whether to include standalone arXiv IDs such as 1706.03762."}
+      required: [text]
